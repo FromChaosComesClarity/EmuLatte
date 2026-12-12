@@ -298,6 +298,14 @@
             <p>Games without the chosen kind of image sit the round out, and if none of them have it the panel falls back to whatever they do have rather than going blank. The card tells you how much of your library each choice covers.</p>
             <p>The panel also carries <strong>▶ PLAY</strong> and <strong>+ PLAYLIST</strong>, which act on the game being shown at that moment, and the game's release is named under the title when its name is shared with something else on the same system. <strong>The cycle holds still while your pointer is over the panel</strong>, so reaching for Play cannot land on the game that replaced it.</p>
 
+            <h3>Your own notes on a game</h3>
+            <p>Every cover in the gallery has a <strong>notes</strong> button in its top-left corner, and so does the game page. It opens a pop-up built on that game's own artwork, with one plain text box: where you got to, the core that finally ran it properly, the button combo you keep forgetting, what to try next.</p>
+            <p>It <strong>saves as you type</strong>, so there is no Save button to forget. A game that has notes keeps its button lit, so you can see at a glance which ones you have written on. <strong>Esc</strong> closes it, <strong>Ctrl+S</strong> forces a save, and closing the window saves first.</p>
+            <div class="tip-box">
+                <p><strong>They are searchable.</strong> What you wrote is part of the library search, so typing a phrase from a note finds the game months later, even if you cannot remember its name. When it was the <em>notes</em> that matched rather than the title, that cover's button pulses to tell you so, and opening it jumps straight to the matching words rather than the top.</p>
+            </div>
+            <p>Notes are the one thing on a game that no scraper can put back, so nothing else in EmuLatte writes or clears them: a rescan, a re-scrape and the duplicate tidy-up all leave them alone, and a game carrying notes is never treated as a spare duplicate.</p>
+
             <h2 id="man-6">6. The Game Page</h2>
             <p>Clicking a game opens its page: hero art, logo, cover, description, metadata and screenshots, with an action row across the top.</p>
             <table class="controls-table">
@@ -379,6 +387,11 @@
             <p>It is the fastest way to get a working setup on a machine that already has emulators installed, and it saves typing launch commands by hand for anything it recognises.</p>
 
             <h2 id="man-12">13. RetroArch &amp; Cores</h2>
+            <h3>Updates</h3>
+            <p>When EmuLatte opens it checks whether your RetroArch is behind its latest release and whether any of your cores have a newer build on the libretro buildbot. If either is true, it says so in a pop-up. The check happens once a launch, a day apart at most, and you can turn it off from the pop-up itself or from <strong>Settings &rarr; General &rarr; Updates</strong>, where there is also a <strong>Check Now</strong> button. It is on to begin with.</p>
+            <p><strong>Cores it can update for you.</strong> It fetches them into a folder you own and uses the newest copy from then on, so nothing your package manager installed is overwritten.</p>
+            <p><strong>RetroArch it will not touch.</strong> It only tells you. On most Linux installs RetroArch comes from your package manager, and an application that quietly replaces a system package is an application that breaks your system; updating it is yours to do, with your package manager or <code>flatpak update</code>.</p>
+
             <div class="manual-box">
                 <p class="manual-box-title">EmuLatte runs RetroArch on its own config</p>
                 <p>Your host <code>retroarch.cfg</code> is <strong>never read and never written</strong>. EmuLatte seeds a clean config of its own (importing only folder paths) and drives RetroArch with it. Nothing you do here can disturb a RetroArch setup you already rely on.</p>
@@ -563,6 +576,16 @@
                 <p><strong>Your folder layout does not have to match.</strong> Nothing in the bundle is a path. Each entry names a system and a ROM filename, which is the same way EmuLatte recognises a ROM that has moved between folders, so the artwork lands on the right games however the two machines store their collections, and your own ROM paths are never touched.</p>
             </div>
             <p>By default only empty fields are filled in, so anything you scraped here survives. Tick <strong>Replace details I already have</strong> to overwrite instead.</p>
+
+            <h3>Backing up just the artwork</h3>
+            <p><strong>Back Up Artwork</strong>, in <strong>Settings &rarr; Data</strong>, writes one zip holding every piece of scraped work and nothing else: the covers, hero art, logos and screenshots, plus the descriptions, years, developers and scraper ids that came with them. It is separate from <strong>Back Up EmuLatte</strong> above, which takes the whole library including your settings and save states.</p>
+            <p><strong>Restore Artwork</strong> puts it back. Point it at the folder holding the zip and it takes the newest one, so there is no file dialog to fight with.</p>
+            <div class="tip-box">
+                <p><strong>It does not care where your ROMs are.</strong> Nothing in the archive is a path. Each entry is a system and a bare ROM filename, so you can restore onto a different drive, a renamed folder, or a collection organised another way entirely, and the artwork still lands on the right games.</p>
+            </div>
+            <div class="warn-box">
+                <p><strong>It cannot invent games.</strong> A restore only fills in games you already have. If the backup covers ROMs you no longer own, those entries are skipped rather than added, so restoring never puts something in your gallery that you cannot play.</p>
+            </div>
 
             <h3>Reclaiming space</h3>
             <p><strong>Clean Unused Images &amp; Videos</strong> deletes downloaded art and trailers that are no longer linked to any game. It reports what it found before removing anything.</p>

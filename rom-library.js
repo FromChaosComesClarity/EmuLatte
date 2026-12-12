@@ -352,9 +352,13 @@ function createLibrary(ctx) {
 
     // How much a row would cost to lose, for deciding which of two duplicates to keep.
     const RICH_COLS = ['cover', 'hero', 'logo', 'screenshot', 'description', 'screenscraper_id',
-                       'ra_game_id', 'last_played', 'fav', 'want', 'launch_override', 'core_override'];
+                       'ra_game_id', 'last_played', 'fav', 'want', 'launch_override', 'core_override',
+                       'notes'];
     const richness = (g) => {
         let n = 0;
+        // Notes are the one thing here no scraper can put back, so a row carrying any is never
+        // bare and the merge below will not drop it.
+        if (String(g.notes || '').trim()) n += 5;
         for (const c of ['cover', 'hero', 'logo', 'screenshot']) if (g[c]) n += 1;
         if (g.description) n += 2;
         if (g.screenscraper_id) n += 2;

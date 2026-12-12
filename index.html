@@ -125,6 +125,91 @@
         background: url('assets/jewelcase.png') no-repeat center / 100% 100%;
     }
     .gallery-system-badge { position: absolute; bottom: 6px; left: 6px; z-index: 2; background: rgba(0,0,0,0.7); color: var(--accent); font-size: 9px; font-weight: 900; letter-spacing: 1px; padding: 2px 6px; border-radius: var(--radius-sm); text-transform: uppercase; pointer-events: none; }
+    /* ── Personal notes: the cover button, the game page button and the pop-up ── */
+    /* Top-left, where nothing else sits: the flags are top-right and the system badge is
+       bottom-left. Hidden until the cover is hovered, unless the game HAS notes, which is the
+       whole point of putting it here rather than in a menu. */
+    .btn-gallery-notes { position: absolute; top: 7px; left: 7px; z-index: 3; width: 26px; height: 26px;
+      border-radius: var(--radius-sm); border: none; padding: 0; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; background: rgba(0,0,0,0.55); color: rgba(255,255,255,0.4);
+      opacity: 0; transition: opacity 0.15s, color 0.15s, background 0.15s, box-shadow 0.2s; }
+    .gallery-item:hover .btn-gallery-notes, .btn-gallery-notes.has-notes { opacity: 1; }
+    .btn-gallery-notes.has-notes { color: var(--accent); background: rgba(0,0,0,0.68); }
+    .btn-gallery-notes:hover { background: rgba(0,0,0,0.85); color: var(--accent); }
+    /* It was the notes that matched the search, not the title. */
+    .btn-gallery-notes.notes-hit { opacity: 1; color: var(--bg); background: var(--accent);
+      box-shadow: 0 0 0 2px rgba(0,0,0,0.35), 0 0 14px var(--accent); animation: notes-hit-pulse 1.8s ease-in-out infinite; }
+    @keyframes notes-hit-pulse { 50% { box-shadow: 0 0 0 2px rgba(0,0,0,0.35), 0 0 3px var(--accent); } }
+    #btn-gamepage-notes.has-notes { color: var(--accent); border-color: var(--accent); }
+
+    /* ── Updates pop-up ──────────────────────────────────────────────────────── */
+    .upd-card { position: relative; width: min(620px, 94vw); max-height: 86vh; display: flex; flex-direction: column;
+      background: radial-gradient(120% 90% at 50% -20%, rgba(212,163,115,0.14) 0%, transparent 60%),
+                  linear-gradient(180deg, var(--bg_menu) 0%, var(--bg) 100%);
+      border: 1px solid var(--border_solid); border-radius: var(--radius-lg); overflow: hidden;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.75); transform: translateY(12px) scale(0.985);
+      transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    .modal-overlay.active .upd-card { transform: none; }
+    .upd-card::before { content: ''; position: absolute; inset: 0 0 auto; height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent); }
+    .upd-head { padding: 26px 30px 18px; text-align: center; flex-shrink: 0; }
+    .upd-head h2 { margin: 0; font-size: 26px; font-weight: 900; letter-spacing: 4px; text-transform: uppercase;
+      background: linear-gradient(180deg, var(--text_main) 0%, var(--accent) 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .upd-rule { width: min(260px, 60%); height: 1px; margin: 14px auto 12px;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent); }
+    .upd-sub { margin: 0; font-size: 12px; color: var(--text_sec); line-height: 1.6; }
+    .upd-body { padding: 4px 30px 0; overflow-y: auto; flex: 1; min-height: 0; }
+    .upd-row { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; border-top: 1px solid var(--border); }
+    .upd-ico { flex-shrink: 0; width: 34px; height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.35); border: 1px solid var(--border_solid); color: var(--accent); }
+    .upd-row-main { flex: 1; min-width: 0; }
+    .upd-row-title { font-size: 13px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; color: var(--text_main); }
+    .upd-row-note { font-size: 11.5px; color: var(--text_sec); line-height: 1.65; margin-top: 4px; }
+    .upd-ver { font-family: inherit; font-size: 11px; color: var(--text_dim); }
+    .upd-ver b { color: var(--accent); }
+    .upd-cores { margin-top: 8px; max-height: 168px; overflow-y: auto; border: 1px solid var(--border);
+      border-radius: var(--radius-md); background: rgba(0,0,0,0.22); }
+    .upd-core { display: flex; justify-content: space-between; gap: 12px; padding: 7px 11px; font-size: 11.5px; color: var(--text_sec); }
+    .upd-core + .upd-core { border-top: 1px solid var(--border); }
+    .upd-core span:last-child { color: var(--text_dim); font-size: 10.5px; white-space: nowrap; }
+    .upd-foot { padding: 16px 30px 20px; border-top: 1px solid var(--border_solid); flex-shrink: 0; }
+    .upd-optout { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text_dim);
+      cursor: pointer; margin-bottom: 12px; }
+    #upd-progress { font-size: 11px; color: var(--accent); min-height: 14px; margin-bottom: 10px; }
+
+    .notes-card { position: relative; width: min(760px, 92vw); height: min(660px, 86vh); display: flex; flex-direction: column;
+      background: var(--bg_menu); border: 1px solid var(--border_solid); border-radius: var(--radius-lg); overflow: hidden;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.75); transform: translateY(12px) scale(0.98);
+      transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    .modal-overlay.active .notes-card { transform: none; }
+    .notes-hero { position: relative; height: 170px; flex-shrink: 0; background-color: var(--bg_panel);
+      background-size: cover; background-position: center 30%; }
+    .notes-hero::after { content: ''; position: absolute; inset: 0; z-index: 0;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.10) 0%, rgba(0,0,0,0.35) 50%, var(--bg_menu) 100%); }
+    .notes-head { position: absolute; left: 28px; right: 70px; bottom: -30px; z-index: 1; display: flex; align-items: flex-end; gap: 18px; }
+    .notes-head-text { min-width: 0; padding-bottom: 30px; }
+    .notes-cover { width: 88px; aspect-ratio: 5 / 7; object-fit: cover; flex-shrink: 0; border-radius: var(--radius-md);
+      border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 14px 30px rgba(0,0,0,0.7); background: var(--bg_panel); }
+    .notes-kicker { font-size: 10px; font-weight: 900; letter-spacing: 3px; text-transform: uppercase; color: var(--accent); text-shadow: 0 2px 8px rgba(0,0,0,0.8); }
+    .notes-title { font-size: 24px; font-weight: 900; line-height: 1.15; color: var(--text_main); text-shadow: 0 3px 14px rgba(0,0,0,0.85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .notes-meta { font-size: 11.5px; color: var(--text_sec); margin-top: 4px; }
+    .notes-close { position: absolute; top: 14px; right: 14px; z-index: 2; width: 34px; height: 34px; border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.45); color: #fff; font-size: 20px; line-height: 1;
+      padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(6px); transition: background 0.15s, color 0.15s, border-color 0.15s; }
+    .notes-close:hover { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+    .notes-text { flex: 1; min-height: 0; margin: 48px 28px 0; padding: 4px 4px 18px; background: transparent;
+      border: none; outline: none; box-shadow: none; resize: none; color: var(--text_main); font-family: inherit;
+      font-size: 15px; line-height: 1.75; caret-color: var(--accent); }
+    .notes-text:focus { border: none; outline: none; box-shadow: none; }
+    .notes-text::placeholder { color: var(--text_dim); font-style: italic; }
+    .notes-text::selection { background: var(--accent); color: var(--bg); }
+    .notes-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 28px;
+      border-top: 1px solid var(--border_solid); font-size: 11px; color: var(--text_dim); flex-shrink: 0; }
+    #notes-status { color: var(--text_sec); transition: color 0.2s; }
+    #notes-status.is-saving { color: var(--accent); }
+
     .gallery-flag-btns { position: absolute; top: 7px; right: 7px; display: flex; flex-direction: column; gap: 4px; z-index: 3; opacity: 0; transition: opacity 0.15s; }
     .gallery-item:hover .gallery-flag-btns, .gallery-flag-btns.has-active { opacity: 1; }
     .btn-gallery-fav, .btn-gallery-want, .btn-gallery-playlist { width: 26px; height: 26px; border-radius: var(--radius-sm); border: none; cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.55); color: rgba(255,255,255,0.35); transition: color 0.15s, background 0.15s; line-height: 1; padding: 0; }
@@ -773,6 +858,7 @@
             <div style="display:flex; gap:10px; align-items:center; flex-shrink:0;">
               <button id="btn-gamepage-fav" class="btn-hero btn-hero-sq" title="Add to favourites" aria-label="Add to favourites"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
               <button id="btn-gamepage-want" class="btn-hero btn-hero-sq" title="Want to play" aria-label="Want to play"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></button>
+              <button id="btn-gamepage-notes" class="btn-hero btn-hero-sq" title="Your notes" aria-label="Your notes"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg></button>
               <button id="btn-gamepage-playlist" class="btn-hero btn-hero-sq" title="Add to playlist" aria-label="Add to playlist"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="15" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="11" y2="18"/><line x1="18" y1="9" x2="18" y2="19"/><line x1="13" y1="14" x2="23" y2="14"/></svg></button>
               <button id="btn-gamepage-clarity" class="btn-hero btn-hero-sq" title="Add to Clarity library (Emulation category)" aria-label="Add to Clarity"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/></svg></button>
               <button id="btn-gamepage-scrape" class="btn-hero btn-hero-sq" title="Scrape metadata &amp; artwork from ScreenScraper.fr" aria-label="Scrape"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>
@@ -1174,6 +1260,66 @@
     </div>
   </div>
 
+  <!-- ── MODAL: UPDATES ────────────────────────────────────────────────────── -->
+  <div id="modal-updates" class="modal-overlay">
+    <div class="upd-card" role="dialog" aria-modal="true" aria-labelledby="upd-title">
+      <div class="upd-head">
+        <h2 id="upd-title">Updates</h2>
+        <div class="upd-rule"></div>
+        <p class="upd-sub" id="upd-sub"></p>
+      </div>
+      <div class="upd-body">
+        <div class="upd-row" id="upd-row-ra" style="display:none;">
+          <div class="upd-ico"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
+          <div class="upd-row-main">
+            <div class="upd-row-title">RetroArch</div>
+            <div class="upd-ver" id="upd-ra-ver"></div>
+            <div class="upd-row-note" id="upd-ra-note"></div>
+          </div>
+        </div>
+        <div class="upd-row" id="upd-row-cores" style="display:none;">
+          <div class="upd-ico"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg></div>
+          <div class="upd-row-main">
+            <div class="upd-row-title" id="upd-cores-title">Cores</div>
+            <div class="upd-row-note">The libretro buildbot has a newer nightly than the copy you have. EmuLatte downloads these into its own folder, so nothing your package manager installed is touched.</div>
+            <div class="upd-cores" id="upd-core-list"></div>
+          </div>
+        </div>
+      </div>
+      <div class="upd-foot">
+        <div id="upd-progress"></div>
+        <label class="upd-optout"><input type="checkbox" id="chk-update-check" checked> Check for updates when EmuLatte opens</label>
+        <div class="row">
+          <button id="btn-upd-later" style="flex:1;">Not now</button>
+          <button id="btn-upd-cores" class="primary" style="flex:1; font-weight:900;">Update the cores</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── MODAL: PERSONAL NOTES ─────────────────────────────────────────────── -->
+  <div id="modal-notes" class="modal-overlay">
+    <div class="notes-card" role="dialog" aria-modal="true" aria-labelledby="notes-title">
+      <div id="notes-hero" class="notes-hero">
+        <button id="notes-close" class="notes-close" title="Close (Esc)" aria-label="Close">&times;</button>
+        <div class="notes-head">
+          <img id="notes-cover" class="notes-cover" src="" alt="">
+          <div class="notes-head-text">
+            <div class="notes-kicker">My notes</div>
+            <div id="notes-title" class="notes-title"></div>
+            <div id="notes-meta" class="notes-meta"></div>
+          </div>
+        </div>
+      </div>
+      <textarea id="notes-text" class="notes-text" spellcheck="true"
+                placeholder="Where you got to, the core that runs it properly, the button combo you keep forgetting, what to try next&hellip;"></textarea>
+      <div class="notes-foot">
+        <span id="notes-status"></span>
+        <span>Saved as you type &middot; Esc to close &middot; searchable from the library</span>
+      </div>
+    </div>
+  </div>
+
   <!-- ── MODAL: RESUME OR START FRESH ──────────────────────────────────────── -->
   <div id="modal-save-pick" class="modal-overlay">
     <div class="modal-box" style="max-width:760px; width:min(760px,94vw);">
@@ -1283,6 +1429,13 @@
               </div>
               <div id="settings-menu-status" style="font-size:11px; margin-top:4px; min-height:14px;"></div>
               <p style="font-size:11px; color:var(--text_dim); margin:6px 0 0;">Puts EmuLatte and Couch Mode in your launcher, so they open like any other installed app. Writes two desktop entries into ~/.local/share/applications and nothing else.</p>
+            </div>
+            <div class="tool-card" data-search="updates update check retroarch cores version new release buildbot nightly notify">
+              <div class="tool-card-title">Updates</div>
+              <div class="hint" style="margin-top:0;">On launch, EmuLatte compares your RetroArch against its latest release and your cores against the libretro buildbot, and says so if either is behind. It never replaces a RetroArch your package manager installed; cores it can fetch itself, into a folder you own.</div>
+              <label class="core-all-toggle" style="margin-top:8px;"><input type="checkbox" id="chk-update-check-settings"> Check for updates when EmuLatte opens</label>
+              <button id="btn-check-updates" style="width:100%; margin-top:10px;">Check Now</button>
+              <div id="settings-update-status" style="font-size:11px; color:var(--text_dim); margin-top:6px; min-height:14px;"></div>
             </div>
             <div class="tool-card" data-search="first run welcome setup check detect retroarch packages missing emulators onboarding">
               <div class="tool-card-title">First Run</div>
@@ -1592,6 +1745,19 @@
               <button id="btn-restore-backup" style="width:100%; margin-top:10px;">Restore from Backup…</button>
               <div id="backup-status" style="font-size:11px; color:var(--text_dim); margin-top:6px;"></div>
               <div class="hint">Restore overwrites the current data and restarts EmuLatte. On another computer, press <b>Rescan Library</b> afterwards and the games are matched back to your own ROMS folder by name. RetroArch’s own folders are machine-specific too: use “Re-import Paths” in the RetroArch pane for those.</div>
+            </div>
+            <div class="tool-card" data-search="artwork backup restore scraped art covers metadata zip archive recover same roms keep separate">
+              <div class="tool-card-title">Artwork backup</div>
+              <div class="hint" style="margin-top:0;">Just the scraped work: covers, hero art, logos, screenshots and the details that came with them, in one zip. Separate from <b>Back Up EmuLatte</b> above, which takes the whole library including your settings and save states.</div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">
+                <button id="btn-artwork-backup" style="flex:1 1 180px;">Back Up Artwork&hellip;</button>
+                <button id="btn-artwork-restore" style="flex:1 1 180px;">Restore Artwork&hellip;</button>
+              </div>
+              <label style="display:flex; align-items:center; gap:7px; margin-top:8px; font-size:11px; color:var(--text_dim); cursor:pointer;">
+                <input type="checkbox" id="chk-artwork-overwrite"> Replace details I already have (off: only fill in what is missing)
+              </label>
+              <div id="artwork-backup-status" style="font-size:11px; color:var(--text_dim); margin-top:8px; min-height:14px; line-height:1.5;"></div>
+              <div class="hint">Nothing in the archive is a path. Games are matched by system and ROM filename, so it restores whatever drive or folder layout your ROMs are on now. A backup covering ROMs you no longer have cannot add them to the gallery: restoring only fills in games you already own.</div>
             </div>
             <div class="tool-card" data-search="library maintenance duplicate duplicates orphan unused images videos clean disk space remove">
               <div class="tool-card-title">Library Maintenance</div>
