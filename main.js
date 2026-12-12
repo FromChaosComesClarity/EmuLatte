@@ -359,6 +359,10 @@ app.whenReady().then(() => {
         try { db.prepare(`ALTER TABLE games ADD COLUMN core_override TEXT`).run(); } catch {}
         try { db.prepare(`ALTER TABLE games ADD COLUMN ra_game_id INTEGER`).run(); } catch {}
         try { db.prepare(`ALTER TABLE games ADD COLUMN igdb_trailer TEXT`).run(); } catch {}
+        // The player's own notes on a game, and when they last changed. Nothing else writes
+        // these: a scrape cannot produce them and a rescan must not lose them.
+        try { db.prepare(`ALTER TABLE games ADD COLUMN notes TEXT DEFAULT ''`).run(); } catch {}
+        try { db.prepare(`ALTER TABLE games ADD COLUMN notes_updated INTEGER DEFAULT 0`).run(); } catch {}
         // Richer core metadata parsed from RetroArch .info files (for compatibility + descriptions).
         for (const col of ['display_name', 'supported_extensions', 'db_names', 'description'])
             try { db.prepare(`ALTER TABLE cores ADD COLUMN ${col} TEXT`).run(); } catch {}
@@ -447,6 +451,7 @@ app.whenReady().then(() => {
     createWindow();
     omarchyStartup();
     startupLibraryScan();
+    startupUpdateCheck();
     // A cold `--play=<id>`: the database is open by now and playGame needs nothing else, so
     // the game starts without waiting for the renderer it does not use.
     if (pendingPlayId) { const id = pendingPlayId; pendingPlayId = null; playGame(id); }
@@ -688,6 +693,23 @@ function deleteGameById(id) {
     return true;
 }
 ipcMain.handle('delete-game', (_, id) => deleteGameById(id));
+
+// ── PERSONAL NOTES ────────────────────────────────────────────────────────────
+// Plain text, the player's own. Saved as they type, so this is called often and does nothing
+// but write: no trimming, because a trailing newline mid-sentence is someone still typing
+// rather than whitespace to tidy. The timestamp goes back to 0 when the text is emptied, so
+// "has notes" and "was edited" never disagree.
+const NOTES_MAX = 200000;   // a cap on a runaway paste, not on anyone's notes
+
+ipcMain.handle('set-game-notes', (_, id, text) => {
+    if (!db || id == null) return { ok: false };
+    const notes = String(text ?? '').slice(0, NOTES_MAX);
+    const ts = notes.trim() ? Date.now() : 0;
+    try {
+        const r = db.prepare('UPDATE games SET notes=?, notes_updated=? WHERE id=?').run(notes, ts, id);
+        return { ok: r.changes === 1, updated: ts };
+    } catch (e) { return { ok: false, error: e.message }; }
+});
 
 ipcMain.handle('set-game-flag', (_, id, field, value) => {
     if (!db || !['fav', 'want'].includes(field)) return false;
@@ -1253,6 +1275,57 @@ function detectVideoDriver() {
 // it is a global default that gets switched back off for those systems at launch. See
 // launchConfigFile.
 const HW_RENDERED_SYSTEMS = new Set(['gc', 'wii', 'ps2', 'ps3', 'psp', 'vita', 'dc', '3ds', 'switch', 'saturn']);
+
+// ── WHAT GRAPHICS API A CORE ACTUALLY NEEDS ───────────────────────────────────
+// Every libretro core states this itself, in the .info file that sits beside it:
+//
+//     required_hw_api = "OpenGL Core >= 3.3 | OpenGL ES >= 2.0"
+//
+// That line is Mupen64Plus-Next's, the N64 default, and it says nothing about Vulkan.
+// videoDefaults() writes video_driver = "vulkan" for everything, because it is the fastest
+// thing available on most machines, and RetroArch cannot hand an OpenGL core a Vulkan
+// context. The core then fails to start, and whether that surfaces as a tidy error or as a
+// hard crash is up to the GPU driver, which is exactly why N64 can be fine on one machine
+// and die on another with the same EmuLatte and the same ROM.
+//
+// So the driver is decided per core, from what the core asks for, instead of once for
+// everything. Of the cores installed on this machine it moves n64 (mupen64plus-next),
+// nds (desmume), melonds and kronos onto glcore, and leaves dolphin, flycast, ppsspp and
+// parallel_n64 on vulkan, because those four do list Vulkan among the APIs they accept.
+//
+// Reading the declaration also tells us the core renders in hardware at all, which is what
+// HW_RENDERED_SYSTEMS was guessing at by name. The list stays as the fallback for a
+// standalone emulator, or a core whose .info is missing.
+function coreHwApi(coreName) {
+    const base = String(coreName || '').split('/').pop().replace(/\.so$/, '');
+    if (!base) return '';
+    for (const d of coreInfoSearchDirs()) {
+        try {
+            const txt = fs.readFileSync(path.join(d, base + '.info'), 'utf8');
+            const m = txt.match(/^\s*required_hw_api\s*=\s*"([^"]*)"/m);
+            if (m) return m[1].trim();
+            return '';            // the .info is there and says nothing: a software core
+        } catch {}
+    }
+    return '';
+}
+
+// Only ever corrects a combination that cannot work. A driver the user picked themselves is
+// left alone unless the core flatly cannot run on it, because obeying EmuLatte's own
+// RetroArch pages matters more than a preference of ours.
+function applyCoreVideoNeeds(cfg, coreName) {
+    const api = coreHwApi(coreName);
+    if (!api) return '';
+    const before = String(cfg.video_driver || '').toLowerCase();
+    const wantsCore = /opengl\s+core/i.test(api);
+    const offersVulkan = /vulkan/i.test(api);
+    const offersGl = /opengl/i.test(api);
+    if (before === 'vulkan' && !offersVulkan && offersGl) cfg.video_driver = wantsCore ? 'glcore' : 'gl';
+    // The legacy `gl` driver does not serve an OpenGL Core profile request.
+    else if (before === 'gl' && wantsCore) cfg.video_driver = 'glcore';
+    cfg.video_threaded = 'false';          // it renders in hardware, so threading is out
+    return cfg.video_driver === before ? '' : `${before || '(unset)'} -> ${cfg.video_driver}`;
+}
 // The pad-native way into RetroArch's own menu mid-game, and back out of the game entirely.
 // Same enum for both: 0 none, 1 Down+Y+L+R, 2 L3+R3, 3 L1+R1+Start+Select, 4 Start+Select.
 // A save state is only worth offering if you can tell which one it is, so RetroArch is asked
@@ -1480,6 +1553,9 @@ function launchConfigFile(game, extra = {}) {
         let shortName = '';
         try { shortName = db?.prepare('SELECT short_name FROM systems WHERE id=?').get(game.system_id)?.short_name || ''; } catch {}
         if (HW_RENDERED_SYSTEMS.has(shortName)) cfg.video_threaded = 'false';
+        // What the core itself says it needs, which beats guessing by system name.
+        const swap = applyCoreVideoNeeds(cfg, coreNameFor(game));
+        if (swap) log(`video driver for ${coreNameFor(game)}: ${swap} (core requires ${coreHwApi(coreNameFor(game))})`);
     }
     Object.assign(cfg, extra);
     cfg.config_save_on_exit = 'false';
@@ -2638,11 +2714,19 @@ function resolveCoreFile(nameOrPath) {
     if (!raw) return '';
     if (raw.includes('/')) return fs.existsSync(raw) ? raw : (resolveCoreFile(path.basename(raw)) || '');
     const file = /\.so$/.test(raw) ? raw : `${raw}.so`;
+    // The newest build of the core wins, not the first directory that happens to hold one.
+    // On a packaged install libretro_directory is /usr/lib/libretro, which is root-owned, so
+    // a core EmuLatte downloads goes to the user's own folder instead; taking the first hit
+    // meant the distro's older copy kept running and "update your cores" did nothing at all.
+    let best = '', bestAt = -1;
     for (const d of coreSearchDirs()) {
         const p = path.join(d, file);
-        try { if (fs.existsSync(p)) return p; } catch {}
+        try {
+            const at = fs.statSync(p).mtimeMs;
+            if (at > bestAt) { best = p; bestAt = at; }
+        } catch {}
     }
-    return '';
+    return best;
 }
 
 function scanCoresNow() {
@@ -2780,16 +2864,130 @@ async function fetchCoreIndex(force) {
     const { status, body } = await httpsGet(`${buildbotCoreBase()}/.index-extended`);
     if (status !== 200) throw new Error('Core list unavailable (HTTP ' + status + ')');
     const list = body.toString('utf8').split('\n').map(line => {
-        const file = line.trim().split(/\s+/).pop();             // "<date> <crc> name_libretro.so.zip"
+        const parts = line.trim().split(/\s+/);                  // "<date> <crc> name_libretro.so.zip"
+        const file = parts.pop();
         if (!file || !file.endsWith('_libretro.so.zip')) return null;
         const so   = file.replace(/\.zip$/, '');                 // name_libretro.so
         const base = so.replace(/\.so$/, '');                    // name_libretro
-        return { file, so, base, name: prettyCoreName(base) };
+        // The date the buildbot published this nightly, which is what an update check compares
+        // against. Kept here rather than re-fetched, since the index is already in hand.
+        const built = /^\d{4}-\d{2}-\d{2}$/.test(parts[0] || '') ? parts[0] : '';
+        return { file, so, base, name: prettyCoreName(base), built };
     }).filter(Boolean);
     list.sort((a, b) => a.name.localeCompare(b.name));
     _coreIndexCache = list;
     return list;
 }
+// ── UPDATES ───────────────────────────────────────────────────────────────────
+// Two separate questions, and they have different answers.
+//
+// RetroArch: a version string against the latest tagged release. EmuLatte does NOT try to
+// update it. On this machine it comes from pacman, and a program that silently replaces a
+// distro package is a program that breaks the system it is running on. So this reports, and
+// the user decides.
+//
+// Cores: the libretro buildbot publishes a date per nightly, and a core on disk has an mtime.
+// A build newer than the file is a core worth refreshing, and that one EmuLatte can do itself,
+// because its downloads go to a folder the user owns. Comparing a distro's build date with a
+// nightly's is approximate by nature, so the wording says "a newer build" rather than inventing
+// a version number neither side publishes.
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// The newest copy of every core on this machine, keyed by base name, matching the rule
+// resolveCoreFile() now follows.
+function installedCores() {
+    const found = new Map();
+    for (const d of coreSearchDirs()) {
+        let names = [];
+        try { names = fs.readdirSync(d).filter(f => f.endsWith('_libretro.so')); } catch { continue; }
+        for (const f of names) {
+            const full = path.join(d, f);
+            let at = 0;
+            try { at = fs.statSync(full).mtimeMs; } catch { continue; }
+            const base = f.replace(/\.so$/, '');
+            const prev = found.get(base);
+            if (!prev || at > prev.at) found.set(base, { base, at, path: full });
+        }
+    }
+    return found;
+}
+
+// `retroarch --version` prints "Version: 1.22.2 (Git ...)". Asked through the same variant
+// the launcher uses, so a Flatpak install is read rather than guessed at.
+function raVersionInstalled() {
+    const variant = db?.prepare('SELECT value FROM settings WHERE key=?').get('retroarch_variant')?.value || detectRetroArch();
+    if (variant === 'none') return { version: '', variant };
+    const [bin, args] = variant === 'flatpak'
+        ? ['flatpak', ['run', 'org.libretro.RetroArch', '--version']]
+        : ['retroarch', ['--version']];
+    try {
+        const r = spawnSync(bin, args, { encoding: 'utf8', timeout: 8000 });
+        const m = `${r.stdout || ''}${r.stderr || ''}`.match(/Version:\s*([0-9]+(?:\.[0-9]+)*)/);
+        return { version: m ? m[1] : '', variant };
+    } catch { return { version: '', variant }; }
+}
+const cmpVersion = (a, b) => {
+    const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const d = (pa[i] || 0) - (pb[i] || 0);
+        if (d) return d < 0 ? -1 : 1;
+    }
+    return 0;
+};
+
+let _updateCache = null;
+async function checkUpdates({ force = false } = {}) {
+    if (_updateCache && !force && Date.now() - _updateCache.checkedAt < DAY_MS) return _updateCache;
+    const out = { ok: true, checkedAt: Date.now(), retroarch: null, cores: [], error: '' };
+
+    const { version: installed, variant } = raVersionInstalled();
+    try {
+        const r = await httpsGet('https://api.github.com/repos/libretro/RetroArch/releases/latest');
+        const tag = r.status === 200 ? (JSON.parse(r.body.toString('utf8')).tag_name || '') : '';
+        const latest = String(tag).replace(/^v/, '');
+        out.retroarch = { installed, latest, variant,
+                          newer: !!(installed && latest && cmpVersion(installed, latest) < 0) };
+    } catch (e) { out.retroarch = { installed, latest: '', variant, newer: false, error: e.message }; }
+
+    try {
+        const index = await fetchCoreIndex(force);
+        const byBase = new Map(index.map(c => [c.base, c]));
+        for (const [base, mine] of installedCores()) {
+            const up = byBase.get(base);
+            if (!up || !up.built) continue;
+            // Compare whole days: a nightly carries a date, a file carries a clock time, and
+            // pretending that difference is meaningful would mark everything out of date.
+            const builtMs = Date.parse(up.built + 'T23:59:59Z');
+            if (!(builtMs > mine.at)) continue;
+            out.cores.push({ base, name: up.name, built: up.built, path: mine.path,
+                             installed: new Date(mine.at).toISOString().slice(0, 10) });
+        }
+        out.cores.sort((a, b) => a.name.localeCompare(b.name));
+    } catch (e) { out.error = e.message; }
+
+    _updateCache = out;
+    return out;
+}
+ipcMain.handle('check-updates', (_, opts) => checkUpdates(opts || {}));
+
+// Asked once per launch, a day apart at most, and only if the user has not turned it off.
+// It runs well after the window is up: nothing here is worth delaying the library for.
+function startupUpdateCheck() {
+    if (!settingFlag('update_check', true)) return;
+    const last = Number(settingGet('update_checked_at') || 0);
+    if (Date.now() - last < DAY_MS) return;
+    setTimeout(async () => {
+        try {
+            const res = await checkUpdates({});
+            settingSet('update_checked_at', String(Date.now()));
+            const any = res.cores.length || res.retroarch?.newer;
+            if (!any) return;
+            const w = libraryWindow();
+            if (w && !w.isDestroyed()) w.webContents.send('updates-found', res);
+        } catch {}
+    }, 6000);
+}
+
 ipcMain.handle('list-available-cores', async () => {
     try { return { ok: true, cores: await fetchCoreIndex() }; }
     catch (err) { return { ok: false, error: err.message }; }
@@ -4411,7 +4609,7 @@ const isScraped = (g) => SCRAPED_FIELDS.some(f => g[f] !== null && g[f] !== unde
  * anywhere else. The bundle is a list keyed by system and filename, plus the art those rows
  * point at: small enough for a USB stick, and portable because it names no paths at all.
  */
-ipcMain.handle('export-metadata-to', async (event, dir) => {
+async function exportArtworkTo(event, dir) {
     if (!db) return { ok: false, error: 'DB not ready' };
     if (!dir) return { ok: false, canceled: true };
     const win = BrowserWindow.fromWebContents(event.sender);
@@ -4455,11 +4653,45 @@ ipcMain.handle('export-metadata-to', async (event, dir) => {
         tell('writing', 1, 1, '');
         return { ok: true, dir: out, games: games.length, art, scanned: all.length };
     } catch (e) { return { ok: false, error: e.message }; }
-});
+}
+ipcMain.handle('export-metadata-to', (e, dir) => exportArtworkTo(e, dir));
 
-ipcMain.handle('import-metadata-from', async (event, dir, opts = {}) => {
+async function importArtworkFrom(event, dir, opts = {}) {
     if (!db) return { ok: false, error: 'DB not ready' };
     if (!dir) return { ok: false, canceled: true };
+    // A backup archive is just the bundle in a box: unpack it and carry on down the same path,
+    // so Restore and Import are one piece of code rather than two that drift apart.
+    let unpacked = '';
+    try {
+        // Pointed at a folder that holds backups rather than at the archive itself: take the
+        // newest one. It means Restore works through the in-app folder browser, with no file
+        // dialog and no desktop portal involved.
+        if (fs.statSync(dir).isDirectory()
+            && !fs.existsSync(path.join(dir, 'metadata.json'))
+            && !fs.existsSync(path.join(dir, 'EmuLatte_Artwork', 'metadata.json'))
+            && !fs.existsSync(path.join(dir, 'emulatte.db'))) {
+            const zips = fs.readdirSync(dir)
+                .filter(f => /^EmuLatte_Artwork.*\.zip$/i.test(f))
+                .map(f => ({ f, at: (() => { try { return fs.statSync(path.join(dir, f)).mtimeMs; } catch { return 0; } })() }))
+                .sort((a, b) => b.at - a.at);
+            if (zips.length) dir = path.join(dir, zips[0].f);
+        }
+    } catch (e) { return { ok: false, error: `That folder could not be read: ${e.message}` }; }
+    try {
+        if (/\.zip$/i.test(dir) && fs.statSync(dir).isFile()) {
+            unpacked = fs.mkdtempSync(path.join(os.tmpdir(), 'emulatte-artres-'));
+            new AdmZip(dir).extractAllTo(unpacked, true);
+            dir = unpacked;
+        }
+    } catch (e) { return { ok: false, error: `That archive could not be opened: ${e.message}` }; }
+    try {
+        return await importArtworkInner(event, dir, opts);
+    } finally {
+        if (unpacked) { try { fs.rmSync(unpacked, { recursive: true, force: true }); } catch {} }
+    }
+}
+
+async function importArtworkInner(event, dir, opts = {}) {
     if (path.resolve(dir) === path.resolve(configDir)) return { ok: false, error: 'That is this library.' };
     // Either an exported bundle or a whole Emulatte_Stuff folder; a bundle is the small one.
     const bundleFile = fs.existsSync(path.join(dir, 'metadata.json')) ? path.join(dir, 'metadata.json')
@@ -4564,6 +4796,46 @@ ipcMain.handle('import-metadata-from', async (event, dir, opts = {}) => {
         return { ok: false, error: e.message };
     } finally {
         try { src.close(); } catch {}
+    }
+}
+ipcMain.handle('import-metadata-from', (e, dir, opts) => importArtworkFrom(e, dir, opts || {}));
+
+// ── ARTWORK BACKUP ────────────────────────────────────────────────────────────
+// The same bundle the machine-to-machine transfer builds, packed into one file instead of a
+// folder, because a backup you keep wants to be a single thing you can copy and forget.
+//
+// Two properties make it worth having as a backup at all, and both are the transfer's doing:
+//
+//  * Nothing in it is a path. An entry is a system plus a bare ROM filename, so restoring it
+//    does not care where your ROMS folder is, how it is organised, or that it is a different
+//    drive than when the backup was made.
+//  * Restoring only ever UPDATEs games you already have. A backup covering ROMs you no longer
+//    own cannot add them to the gallery, so a restore never invents a game you cannot play.
+//
+// ROMS and BIOS stay out, as they do everywhere else here: this is the scraped work, which is
+// the part that took hours and an API quota.
+ipcMain.handle('backup-artwork', async (event, dir) => {
+    if (!db) return { ok: false, error: 'DB not ready' };
+    if (!dir) return { ok: false, canceled: true };
+    const stamp = new Date().toISOString().slice(0, 10);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'emulatte-artbak-'));
+    try {
+        const made = await exportArtworkTo(event, tmp);
+        if (!made.ok) return made;
+        if (!made.games) return { ok: true, games: 0, scanned: made.scanned };
+        const win = BrowserWindow.fromWebContents(event.sender);
+        try { win?.webContents.send('import-progress', { phase: 'packing', done: 0, total: 0, detail: 'building the archive' }); } catch {}
+        let file = path.join(dir, `EmuLatte_Artwork_${stamp}.zip`);
+        for (let n = 2; fs.existsSync(file); n++) file = path.join(dir, `EmuLatte_Artwork_${stamp}_${n}.zip`);
+        const zip = new AdmZip();
+        zip.addLocalFolder(made.dir);
+        zip.writeZip(file);
+        const bytes = fs.statSync(file).size;
+        return { ok: true, file, bytes, games: made.games, art: made.art, scanned: made.scanned };
+    } catch (e) {
+        return { ok: false, error: e.message };
+    } finally {
+        try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
     }
 });
 

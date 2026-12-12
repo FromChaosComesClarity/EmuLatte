@@ -21,7 +21,8 @@ db.prepare(`CREATE TABLE systems (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEX
 db.prepare(`CREATE TABLE games (id INTEGER PRIMARY KEY AUTOINCREMENT, system_id INTEGER, title TEXT NOT NULL,
   rom_path TEXT, cover TEXT, hero TEXT, logo TEXT, screenshot TEXT, description TEXT,
   screenscraper_id INTEGER, ra_game_id INTEGER, last_played INTEGER DEFAULT 0,
-  fav INTEGER DEFAULT 0, want INTEGER DEFAULT 0, launch_override TEXT, core_override TEXT)`).run();
+  fav INTEGER DEFAULT 0, want INTEGER DEFAULT 0, launch_override TEXT, core_override TEXT,
+  notes TEXT DEFAULT '', notes_updated INTEGER DEFAULT 0)`).run();
 db.prepare(`CREATE TABLE playlist_games (playlist_id INTEGER, game_id INTEGER, sort_order INTEGER DEFAULT 0)`).run();
 db.prepare(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)`).run();
 
@@ -166,6 +167,24 @@ console.log('\n── two rows that both hold something are never merged ──'
   ok(db.prepare('SELECT 1 FROM games WHERE id=?').get(a) && db.prepare('SELECT 1 FROM games WHERE id=?').get(b),
      'both rows are still there, the choice left to the user');
   ok(r.merged === 0, `nothing was merged (got ${r.merged})`);
+}
+
+console.log('\n── notes alone are enough to protect a row ──');
+// Notes are the one thing on a game that no scrape can put back, so a row carrying them must
+// never be treated as the bare duplicate and folded away.
+{
+  const md = db.prepare("SELECT id FROM systems WHERE short_name='genesis'").get().id;
+  const f = put('genesis/Noted Game.md');
+  const rich = db.prepare("INSERT INTO games (system_id,title,rom_path,cover,screenscraper_id) VALUES (?,?,?,?,?)")
+    .run(md, 'Noted Game', '/elsewhere/genesis/Noted Game.md', '/art/noted.jpg', 909).lastInsertRowid;
+  const noted = db.prepare("INSERT INTO games (system_id,title,rom_path,notes,notes_updated) VALUES (?,?,?,?,?)")
+    .run(md, 'noted game', f, 'Save is in slot 3, right before the boss.', Date.now()).lastInsertRowid;
+  const r = lib.scan();
+  ok(!!db.prepare('SELECT 1 FROM games WHERE id=?').get(noted), 'the row with notes survived the merge');
+  ok(db.prepare('SELECT notes FROM games WHERE id=?').get(noted).notes.startsWith('Save is in slot 3'),
+     'and its notes are untouched');
+  ok(r.merged === 0, `nothing was merged (got ${r.merged})`);
+  db.prepare('DELETE FROM games WHERE id IN (?,?)').run(rich, noted);
 }
 
 console.log('\n── a playlist link alone is enough to protect a row ──');

@@ -658,6 +658,100 @@ revisions, prototypes and translations, one click from gone. Groups are now spli
 first, only repeats of the same release are pre-ticked, and a group of genuinely different
 releases pre-selects nothing and says so.
 
+## The N64 crash: a core's graphics API is not ours to choose
+
+RetroArch died on launching an N64 game on one machine and was fine on another, with the same
+EmuLatte and the same ROM. The cause is in the core's own description of itself. Every libretro
+core ships an `.info` file beside it, and Mupen64Plus-Next's says:
+
+    required_hw_api = "OpenGL Core >= 3.3 | OpenGL ES >= 2.0"
+
+No Vulkan. And `videoDefaults()` writes `video_driver = "vulkan"` for everything, because it is
+the fastest thing available on most machines (measured: 29.1 fps on `gl` against 58.6 on
+vulkan + threaded at 3440x1440 with a CRT shader). RetroArch cannot hand an OpenGL core a Vulkan
+context, so the core fails to start, and whether that surfaces as a tidy error or as a hard
+crash is up to the GPU driver. Hence "works on my desktop, crashes on the laptop".
+
+Of the 42 cores installed on the development machine, nine declare a `required_hw_api` and four
+of those do not list Vulkan: **mupen64plus_next (the N64 default), desmume (the DS default),
+melonds and kronos**. Those four were being launched with a driver that cannot run them.
+
+`coreHwApi()` reads the declaration and `applyCoreVideoNeeds()` acts on it per launch. It only
+ever corrects a combination that cannot work: vulkan to glcore when the core offers no Vulkan,
+and the legacy `gl` driver to `glcore` when the core asks for a Core profile. A driver the user
+picked themselves is otherwise left alone, because obeying EmuLatte's own RetroArch pages
+matters more than a preference of ours, and the 33 software cores are not touched at all.
+
+The same declaration answers a question `HW_RENDERED_SYSTEMS` was guessing at by system name.
+A core that declares any hardware API renders in hardware, so threaded video goes off for it;
+n64 and nds were missing from that hand-written list, which is the second half of the same bug.
+The list stays as the fallback for a standalone emulator or a core with no `.info`.
+
+### An updated core has to be the one that runs
+
+`resolveCoreFile()` returned the first hit across `coreSearchDirs()`, and that list starts with
+`libretro_directory`. On a packaged install that is `/usr/lib/libretro`, root-owned, so a core
+EmuLatte downloads goes to the user's own folder instead and was found second: the distro's
+older copy kept running and "update your cores" did nothing whatsoever. It now takes the newest
+build of a core by mtime, whichever folder holds it.
+
+## Update checks
+
+Two questions with different answers. RetroArch is compared against its latest tagged release
+and **reported only**: on this machine it comes from pacman, and a program that silently
+replaces a distro package is a program that breaks the system it runs on. Cores are compared
+against the libretro buildbot, whose `.index-extended` carries a date per nightly, against the
+mtime of the file on disk; whole days are compared, because a nightly has a date and a file has
+a clock time and pretending the difference is meaningful would mark everything out of date.
+Those EmuLatte can fetch itself, since its downloads land in a folder the user owns.
+
+The check runs once a launch and at most once a day, six seconds after the window is up, and
+only while `update_check` is on, which it is unless the user turns it off. It is off-by-absence
+nowhere: a missing row reads as on.
+
+## Personal notes
+
+A notes button on each gallery cover and on the game page opens one pop-up, built on the game's
+own art, that saves as you type. Ported from Clarity, where the same feature lives on the same
+button in the same corner.
+
+Two columns on `games`: `notes` and `notes_updated`, the timestamp going back to 0 when the text
+is emptied so "has notes" and "was edited" can never disagree. Writes are chained rather than
+fired in parallel, so two keystrokes a few milliseconds apart cannot land out of order and leave
+the older text in the database. Nothing is trimmed: a trailing newline mid-sentence is someone
+still typing.
+
+Notes join the library search, and when it was the notes that matched rather than the title the
+cover's button pulses and opening the pop-up selects the match and scrolls to it, a third of the
+way down rather than hard against the bottom edge.
+
+**They are also the one thing on a game that no scrape can put back**, which is why `notes` is in
+`RICH_COLS` and scores 5 in `richness()`: a row carrying notes is never bare, so the scanner's
+merge will not fold it away. There is a test for exactly that.
+
+## Artwork backup
+
+The same bundle the machine-to-machine transfer builds, packed into one zip, because a backup you
+keep wants to be a single thing you can copy and forget. `exportArtworkTo()` and
+`importArtworkFrom()` are now functions rather than handler bodies, and the backup, the restore,
+the export and the import are four doors into the same two. A restore accepts the archive, a
+bundle folder, another machine's whole `Emulatte_Stuff`, or the folder that merely *holds* the
+archive, in which case it takes the newest one; that last one is what lets Restore work through
+the in-app folder browser with no file dialog and no desktop portal involved.
+
+Two properties make it a backup rather than a copy of the library, and both are the transfer's
+doing:
+
+- **Nothing in it is a path.** An entry is a system plus a bare ROM filename, so a restore does
+  not care where the ROMS folder is, how it is organised, or that it is a different drive than
+  when the backup was made.
+- **A restore only ever UPDATEs games that are already there.** There is no INSERT in that code
+  path at all, so a backup covering ROMs that are no longer owned cannot put a game in the
+  gallery that cannot be played.
+
+`scripts/test-artwork-backup.js` asserts both against real databases and a real zip round-trip,
+with the two libraries deliberately on different drives under different folder layouts.
+
 ## Traps
 
 - `rom-library.js` is on `package.json` `build.files`. A root module that is not listed is simply

@@ -131,7 +131,10 @@ function getFilteredGames() {
             (g.system_name || '').toLowerCase().includes(q) ||
             (g.genre       || '').toLowerCase().includes(q) ||
             (g.developer   || '').toLowerCase().includes(q) ||
-            (g.year        || '').includes(q)
+            (g.year        || '').includes(q) ||
+            // What you wrote about a game finds the game. The cover's button says it was the
+            // notes that matched, so a hit on a title you do not recognise is explained.
+            (g.notes       || '').toLowerCase().includes(q)
         );
     }
     if (currentCategory !== 'all') games = games.filter(g => systemCategory(g.system_short) === currentCategory);
@@ -1184,6 +1187,11 @@ function galleryCardHtml(g) {
                     }
                 </div>
                 ${sysLabel ? `<div class="gallery-system-badge">${escHtml(sysLabel)}</div>` : ''}
+                ${(() => {
+                    const hit = notesSearchHit(g);
+                    const title = hit ? 'Found in your notes' : (hasNotes(g) ? 'Your notes' : 'Add notes');
+                    return `<button class="btn-gallery-notes${hasNotes(g) ? ' has-notes' : ''}${hit ? ' notes-hit' : ''}" data-notes="${g.id}" title="${title}" aria-label="${title}">${NOTES_ICON(13)}</button>`;
+                })()}
                 <div class="gallery-flag-btns ${g.fav || g.want ? 'has-active' : ''}">
                     <button class="btn-gallery-fav  ${g.fav  ? 'active' : ''}" data-field="fav"  title="Favourite">★</button>
                     <button class="btn-gallery-want ${g.want ? 'active' : ''}" data-field="want" title="Want to Play">♥</button>
@@ -1215,6 +1223,7 @@ function wireGalleryDelegation() {
     grid.addEventListener('click', async e => {
         const card = e.target.closest('.gallery-item'); if (!card) return;
         const id = Number(card.dataset.id);
+        if (e.target.closest('.btn-gallery-notes'))    { e.stopPropagation(); const g = gamesById.get(id); if (g) openNotesPopup(g); return; }
         if (e.target.closest('.btn-play-gallery'))     { e.stopPropagation(); launchGame(id); return; }
         if (e.target.closest('.btn-gallery-playlist'))  { e.stopPropagation(); openPlaylistPicker(id); return; }
         const flag = e.target.closest('.btn-gallery-fav, .btn-gallery-want');
@@ -1318,6 +1327,201 @@ function variantFor(g, { force = false } = {}) {
     if (tagged) return tagged;
     const folder = romFolderOf(g.rom_path);
     return folder && _normDupTitle(folder) !== _normDupTitle(g.title) ? folder : '';
+}
+
+// ── UPDATES ──────────────────────────────────────────────────────────────────
+// Asked on launch, at most once a day, and only while the setting below is on. RetroArch is
+// reported and never touched: on a package-managed install, a program that replaces a distro
+// package is a program that breaks the machine it runs on. Cores EmuLatte can fetch itself,
+// because its downloads land in a folder the user owns.
+let _updInfo = null;
+
+function paintUpdates(info) {
+    _updInfo = info || null;
+    const ra = info?.retroarch, cores = info?.cores || [];
+    const raRow = document.getElementById('upd-row-ra');
+    const coreRow = document.getElementById('upd-row-cores');
+    const showRa = !!ra?.newer;
+    raRow.style.display = showRa ? '' : 'none';
+    coreRow.style.display = cores.length ? '' : 'none';
+
+    if (showRa) {
+        document.getElementById('upd-ra-ver').innerHTML =
+            `You have ${escHtml(ra.installed || 'an unknown version')} &middot; latest is <b>${escHtml(ra.latest)}</b>`;
+        document.getElementById('upd-ra-note').textContent = ra.variant === 'flatpak'
+            ? 'Installed through Flatpak. Update it with: flatpak update org.libretro.RetroArch'
+            : 'Installed by your package manager, so it updates with the rest of your system. EmuLatte leaves it alone on purpose.';
+    }
+    if (cores.length) {
+        document.getElementById('upd-cores-title').textContent =
+            `${cores.length} core${cores.length !== 1 ? 's' : ''} with a newer build`;
+        document.getElementById('upd-core-list').innerHTML = cores.map(c =>
+            `<div class="upd-core"><span>${escHtml(c.name)}</span><span>yours ${escHtml(c.installed)} &middot; built ${escHtml(c.built)}</span></div>`).join('');
+    }
+    const bits = [];
+    if (showRa) bits.push('a newer RetroArch');
+    if (cores.length) bits.push(`${cores.length} core${cores.length !== 1 ? 's' : ''} with a newer build`);
+    document.getElementById('upd-sub').textContent = bits.length
+        ? `There is ${bits.join(' and ')}.`
+        : 'Everything is up to date.';
+    document.getElementById('btn-upd-cores').style.display = cores.length ? '' : 'none';
+    document.getElementById('btn-upd-later').textContent = cores.length ? 'Not now' : 'Close';
+    document.getElementById('upd-progress').textContent = '';
+    document.getElementById('chk-update-check').checked = true;   // it is on, or this would not be open
+}
+
+function openUpdatesModal(info) {
+    paintUpdates(info);
+    openModal('modal-updates');
+}
+
+// One switch, two places that show it: the pop-up's own opt-out and the Settings card.
+async function setUpdateCheck(on) {
+    await window.api.setSetting('update_check', on ? '1' : '0');
+    const a = document.getElementById('chk-update-check');
+    const b = document.getElementById('chk-update-check-settings');
+    if (a) a.checked = on;
+    if (b) b.checked = on;
+}
+
+async function updateTheCores() {
+    const cores = _updInfo?.cores || [];
+    if (!cores.length) return;
+    const btn = document.getElementById('btn-upd-cores');
+    const out = document.getElementById('upd-progress');
+    btn.disabled = true;
+    let done = 0, failed = [];
+    for (const c of cores) {
+        out.textContent = `Downloading ${c.name}\u2026 (${done + 1} of ${cores.length})`;
+        let r = null;
+        try { r = await window.api.installCore(c.base); } catch (e) { r = { ok: false, error: String(e) }; }
+        if (r?.ok) done++; else failed.push(c.name);
+    }
+    btn.disabled = false;
+    out.textContent = failed.length
+        ? `Updated ${done} of ${cores.length}. Could not fetch: ${failed.join(', ')}.`
+        : `Updated ${done} core${done !== 1 ? 's' : ''}. They are used the next time you launch a game.`;
+    document.getElementById('btn-upd-cores').style.display = failed.length ? '' : 'none';
+    document.getElementById('btn-upd-later').textContent = 'Close';
+    _updInfo = { ..._updInfo, cores: cores.filter(c => failed.includes(c.name)) };
+}
+
+// ── PERSONAL NOTES ───────────────────────────────────────────────────────────
+// One pop-up, opened from a cover in the gallery or from the game page. It saves as you type,
+// so there is no Save button to forget, and the text is part of the library search, so a note
+// you wrote finds the game again months later.
+const NOTES_ICON = (sz = 13) => `<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>`;
+const NOTES_SAVE_MS = 450;
+
+const hasNotes = (g) => !!String(g?.notes || '').trim();
+
+// The search text, but only when it is the notes that matched rather than the title. Drives the
+// pulsing cover button and where the pop-up puts the cursor.
+function notesSearchHit(g) {
+    const q = (document.getElementById('gallery-search')?.value || '').trim().toLowerCase();
+    return q && String(g?.notes || '').toLowerCase().includes(q) ? q : '';
+}
+
+let _notesGame = null;
+let _notesTimer = null;
+let _notesSaving = Promise.resolve();
+
+function _notesMeta(g) {
+    const words = (String(g.notes || '').trim().match(/\S+/g) || []).length;
+    if (!words) return 'Nothing written yet';
+    const when = g.notes_updated
+        ? new Date(Number(g.notes_updated)).toLocaleString(undefined,
+            { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : '';
+    return `${words} ${words === 1 ? 'word' : 'words'}${when ? ` \u00b7 edited ${escHtml(when)}` : ''}`;
+}
+
+function _notesStatus(msg) {
+    const el = document.getElementById('notes-status');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.toggle('is-saving', msg === 'Saving\u2026');
+}
+
+// Everything on screen that says whether this game has notes.
+function refreshNotesMarks(g) {
+    const has = hasNotes(g);
+    document.querySelectorAll(`.btn-gallery-notes[data-notes="${g.id}"]`)
+        .forEach(b => b.classList.toggle('has-notes', has));
+    if (currentGame && String(currentGame.id) === String(g.id))
+        document.getElementById('btn-gamepage-notes')?.classList.toggle('has-notes', has);
+}
+
+// Writes are chained rather than fired in parallel, so two keystrokes a few ms apart cannot
+// land out of order and leave the older text in the database.
+function _saveNotesNow() {
+    clearTimeout(_notesTimer); _notesTimer = null;
+    const g = _notesGame;
+    const ta = document.getElementById('notes-text');
+    if (!g || !ta) return _notesSaving;
+    const text = ta.value;
+    if (text === String(g.notes || '')) { _notesStatus('Saved'); return _notesSaving; }
+    _notesStatus('Saving\u2026');
+    _notesSaving = _notesSaving.then(async () => {
+        const res = await window.api.setGameNotes(g.id, text);
+        if (!res?.ok) { _notesStatus('Could not save'); return; }
+        g.notes = text;
+        g.notes_updated = res.updated;
+        refreshNotesMarks(g);
+        if (_notesGame === g) {
+            _notesStatus('Saved');
+            const meta = document.getElementById('notes-meta');
+            if (meta) meta.innerHTML = _notesMeta(g);
+        }
+    });
+    return _notesSaving;
+}
+
+function openNotesPopup(g) {
+    if (!g) return;
+    _notesGame = g;
+    // Built on the game's own art: the widest thing it has behind, the cover beside the title.
+    const art = (() => {
+        const first = (v) => String(v || '').split('|').find(x => x.trim()) || '';
+        return first(g.hero) || first(g.screenshot) || first(g.cover) || '';
+    })();
+    const hero = document.getElementById('notes-hero');
+    hero.style.backgroundImage = art ? `url("${String(art).replace(/"/g, '%22')}")` : 'none';
+    const cover = document.getElementById('notes-cover');
+    const coverSrc = String(g.cover || '').split('|').find(x => x.trim()) || '';
+    if (coverSrc) { cover.src = coverSrc; cover.style.display = ''; } else { cover.removeAttribute('src'); cover.style.display = 'none'; }
+    document.getElementById('notes-title').textContent = g.title || '';
+    document.getElementById('notes-meta').innerHTML = _notesMeta(g);
+    const ta = document.getElementById('notes-text');
+    ta.value = String(g.notes || '');
+    _notesStatus(hasNotes(g) ? 'Saved' : '');
+    openModal('modal-notes');
+
+    // Opened from a search that matched these notes: land on the match, not the top.
+    const q = notesSearchHit(g);
+    requestAnimationFrame(() => {
+        ta.focus();
+        const at = q ? ta.value.toLowerCase().indexOf(q) : -1;
+        if (at >= 0) {
+            ta.setSelectionRange(at, at + q.length);
+            // A third of the way down reads better than hard against the bottom edge.
+            const linesBefore = ta.value.slice(0, at).split('\n').length - 1;
+            const lh = parseFloat(getComputedStyle(ta).lineHeight) || 24;
+            ta.scrollTop = Math.max(0, linesBefore * lh - ta.clientHeight / 3);
+        } else {
+            ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+    });
+}
+
+async function closeNotesPopup() {
+    const modal = document.getElementById('modal-notes');
+    if (!modal?.classList.contains('active')) return;
+    await _saveNotesNow();
+    closeModal('modal-notes');
+    _notesGame = null;
+    // A search that is open may now match more games, or fewer.
+    if ((document.getElementById('gallery-search')?.value || '').trim()) renderCurrentView();
 }
 
 // ── HERO CYCLE ────────────────────────────────────────────────────────────────
@@ -1565,6 +1769,11 @@ function openGamePage(game) {
         sysBadge.style.display = 'none';
     }
 
+    const notesBtn = document.getElementById('btn-gamepage-notes');
+    if (notesBtn) {
+        notesBtn.classList.toggle('has-notes', hasNotes(game));
+        notesBtn.onclick = () => openNotesPopup(game);
+    }
     document.getElementById('btn-gamepage-fav').classList.toggle('active',  !!game.fav);
     document.getElementById('btn-gamepage-want').classList.toggle('active', !!game.want);
 
@@ -1821,6 +2030,8 @@ function closeTrailerPlayer() {
 // state that a bare hide would strand — a playing <video>, a pending confirm Promise, a timer.
 // Anything not listed here holds no such state and is fine to simply hide.
 const MODAL_CLOSERS = {
+    // Hiding this one without flushing would drop whatever was typed in the last 450ms.
+    'modal-notes':          () => { closeNotesPopup(); },
     // Escape must not hide the transfer modal while it is still working: the outcome is only
     // readable here, and hiding it is how the whole thing looked inert in the first place.
     'modal-transfer':       () => { if (!_transferOpen) closeModal('modal-transfer'); },
@@ -3557,6 +3768,11 @@ function wireUI() {
         heroMedia = e.target.value;
         await window.api.setSetting('hero_media', heroMedia);
         paintHeroMediaStatus();
+        document.getElementById('settings-update-status').textContent = '';
+        window.api.getSetting('update_check').then(v => {
+            // Absent means never chosen, which is on.
+            document.getElementById('chk-update-check-settings').checked = (v === null || v === '' || v === '1');
+        }).catch(() => {});
         startHeroCycle();                               // take effect now, not on the next reload
     });
 
@@ -4789,6 +5005,47 @@ function wireUI() {
     document.getElementById('btn-sp-cancel').addEventListener('click', () => closeModal('modal-save-pick'));
     document.getElementById('btn-scan-close').addEventListener('click', () => closeModal('modal-scan'));
     document.getElementById('btn-tr-close').addEventListener('click', () => closeModal('modal-transfer'));
+
+    // Updates: the launch pop-up, its opt-out, and the same switch in Settings.
+    window.api.onUpdatesFound(info => openUpdatesModal(info));
+    document.getElementById('btn-upd-later').addEventListener('click', () => closeModal('modal-updates'));
+    document.getElementById('btn-upd-cores').addEventListener('click', updateTheCores);
+    document.getElementById('chk-update-check').addEventListener('change', e => setUpdateCheck(e.target.checked));
+    document.getElementById('chk-update-check-settings').addEventListener('change', e => setUpdateCheck(e.target.checked));
+    document.getElementById('btn-check-updates').addEventListener('click', async () => {
+        const el = document.getElementById('settings-update-status');
+        const btn = document.getElementById('btn-check-updates');
+        btn.disabled = true; el.style.color = 'var(--text_dim)'; el.textContent = 'Checking\u2026';
+        let info = null;
+        try { info = await window.api.checkUpdates({ force: true }); } catch (e) { info = null; }
+        btn.disabled = false;
+        if (!info?.ok) { el.style.color = '#ef5350'; el.textContent = info?.error || 'Could not check just now.'; return; }
+        const n = info.cores.length, ra = info.retroarch?.newer;
+        if (!n && !ra) {
+            el.style.color = 'var(--accent)';
+            el.textContent = `Everything is current. RetroArch ${info.retroarch?.installed || '?'}.`;
+            return;
+        }
+        el.style.color = 'var(--accent)';
+        el.textContent = 'Opening what is available\u2026';
+        openUpdatesModal(info);
+    });
+
+    // Notes pop-up. Typing debounces a save; closing, Escape and quitting all flush first.
+    document.getElementById('notes-text').addEventListener('input', () => {
+        _notesStatus('Saving\u2026');
+        clearTimeout(_notesTimer);
+        _notesTimer = setTimeout(_saveNotesNow, NOTES_SAVE_MS);
+    });
+    document.getElementById('notes-close').addEventListener('click', closeNotesPopup);
+    document.getElementById('modal-notes').addEventListener('mousedown', e => {
+        if (e.target.id === 'modal-notes') closeNotesPopup();          // the dimmed backdrop
+    });
+    document.getElementById('modal-notes').addEventListener('keydown', e => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNotesPopup(); }
+        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); _saveNotesNow(); }
+    });
+    window.addEventListener('beforeunload', () => { if (_notesTimer) _saveNotesNow(); });
     document.getElementById('btn-install-missing-cores').addEventListener('click', () => installMissingCores());
     document.getElementById('btn-download-shaders')?.addEventListener('click', downloadShaders);
     document.getElementById('btn-welcome-shaders')?.addEventListener('click', downloadShaders);
@@ -4898,6 +5155,45 @@ function wireUI() {
             : [`Nothing matched.`,
                `There ${r.sourceGames === 1 ? 'is' : 'are'} ${r.sourceGames.toLocaleString()} scraped game${r.sourceGames !== 1 ? 's' : ''} in that folder, but none of them share a system and a filename with anything in your library, which is how games are paired up.`,
                `Check you picked the right folder, and that it is the <b>EmuLatte_Artwork</b> folder itself rather than the drive it sits on.`].join('<br>'));
+        await loadGames();
+    });
+    // Artwork backup: the same engine as the machine-to-machine transfer, packed into one file.
+    document.getElementById('btn-artwork-backup').addEventListener('click', async () => {
+        const dir = await pickFolder('Where should the artwork backup go?', null,
+            'One zip holding every piece of scraped artwork and the details that came with it.');
+        if (!dir) return;
+        openTransferModal('Backing up your artwork');
+        const r = await window.api.backupArtwork(dir);
+        if (!r?.ok) { finishTransfer(null, r?.error || 'That did not work.'); return; }
+        const el = document.getElementById('artwork-backup-status');
+        if (!r.games) {
+            finishTransfer(`None of your ${r.scanned.toLocaleString()} games have been scraped yet, so there was nothing to back up.`);
+            return;
+        }
+        if (el) { el.style.color = 'var(--accent)'; el.textContent = `Backed up ${r.games.toLocaleString()} games to ${r.file}`; }
+        finishTransfer([
+            `<b>${r.games.toLocaleString()}</b> scraped game${r.games !== 1 ? 's' : ''} and <b>${r.art.toLocaleString()}</b> artwork file${r.art !== 1 ? 's' : ''}, in one archive:`,
+            `<code style="word-break:break-all;">${escHtml(r.file)}</code>`,
+            `${(r.bytes / 1048576).toFixed(1)} MB. Your ROMS and BIOS folders are not in it, on purpose.`,
+            `To put it back, press <b>Restore Artwork</b> and point at the folder holding this file.`,
+        ].join('<br>'));
+    });
+    document.getElementById('btn-artwork-restore').addEventListener('click', async () => {
+        const dir = await pickFolder('Where is the artwork backup?', null,
+            'The folder holding the EmuLatte_Artwork zip. The newest one there is the one used.');
+        if (!dir) return;
+        const overwrite = document.getElementById('chk-artwork-overwrite').checked;
+        openTransferModal('Restoring your artwork');
+        const r = await window.api.importMetadataFrom(dir, { overwrite });
+        if (!r?.ok) { finishTransfer(null, r?.error || 'That did not work.'); return; }
+        finishTransfer(r.matched
+            ? [`Matched <b>${r.matched.toLocaleString()}</b> of your ${r.myGames.toLocaleString()} games against the ${r.sourceGames.toLocaleString()} in the backup.`,
+               `Restored <b>${r.updated.toLocaleString()}</b>, copied <b>${r.art.toLocaleString()}</b> artwork file${r.art !== 1 ? 's' : ''}.`,
+               overwrite ? 'Existing details were replaced, as asked.' : 'Only details you did not already have were filled in.',
+               r.sourceGames > r.matched ? `The other ${(r.sourceGames - r.matched).toLocaleString()} are for ROMs not in your library, so they were skipped rather than added.` : ''].filter(Boolean).join('<br>')
+            : [`Nothing matched.`,
+               `The backup holds ${r.sourceGames.toLocaleString()} scraped game${r.sourceGames !== 1 ? 's' : ''}, but none of them share a system and a ROM filename with anything in your library.`,
+               `Check you pointed at the folder that holds the <b>EmuLatte_Artwork</b> zip.`].join('<br>'));
         await loadGames();
     });
     document.getElementById('btn-library-open-roms').addEventListener('click', () => window.api.openLibraryFolder('roms'));
